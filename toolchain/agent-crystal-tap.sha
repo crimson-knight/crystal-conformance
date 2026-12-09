@@ -1,0 +1,4 @@
+# The crimson-knight/homebrew-agent-crystal commit CI taps to install crystal-alpha.
+# Its Formula/agent-crystal.rb pins the release (1.22.3-incremental-10) and the
+# sha256 of the source tarball and of each bottle; Homebrew checks them on install.
+0f9253ae5b38c046ae06eebb09461812cb59d69a

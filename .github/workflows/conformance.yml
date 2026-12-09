@@ -1,0 +1,183 @@
+name: conformance
+
+# Runs every case in 4 shards against upstream Crystal 1.22.3 and against
+# crystal-alpha, then compares the two compilers' reports.
+#
+# Other repositories call it pinned to a commit of this repository and pass
+# the same commit as suite_sha:
+#   uses: crimson-knight/crystal-conformance/.github/workflows/conformance.yml@<40-character sha>
+#   with:
+#     suite_sha: <the same sha>
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      suite_sha:
+        description: Full commit SHA of crimson-knight/crystal-conformance to check out; the same commit the caller pins in `uses:`.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REFERENCE_VERSION: "1.22.3"
+  SHARD_COUNT: "4"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+
+jobs:
+  run-shard:
+    name: ${{ matrix.compiler }} shard ${{ matrix.shard }}/4
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [upstream-1.22.3, crystal-alpha]
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out the suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: crimson-knight/crystal-conformance
+          ref: ${{ inputs.suite_sha || github.sha }}
+          path: suite
+          persist-credentials: false
+
+      - name: Install upstream Crystal ${{ env.UPSTREAM_REFERENCE_VERSION }} (sha256 checked against the lock and GitHub's asset digest)
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          compiler_path="$(suite/scripts/install_upstream_crystal.sh "$UPSTREAM_REFERENCE_VERSION" "$RUNNER_TEMP/upstream" | tail -1)"
+          echo "compiler=$compiler_path" >> "$GITHUB_OUTPUT"
+
+      # The harness is built with the verified upstream release, so the
+      # compiler under test never builds its own judge.
+      - name: Build the harness
+        run: |
+          mkdir -p suite/bin
+          "${{ steps.upstream.outputs.compiler }}" build --no-debug -o suite/bin/conformance suite/src/cli.cr
+
+      - name: Read the pinned agent-crystal tap commit
+        if: matrix.compiler == 'crystal-alpha'
+        id: tap
+        run: echo "sha=$(grep -v '^#' suite/toolchain/agent-crystal-tap.sha | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the agent-crystal tap at its pinned commit
+        if: matrix.compiler == 'crystal-alpha'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: crimson-knight/homebrew-agent-crystal
+          ref: ${{ steps.tap.outputs.sha }}
+          path: agent-crystal-tap
+          persist-credentials: false
+
+      # Homebrew checks the bottle against the sha256 the formula pins.
+      - name: Install crystal-alpha at the version the formula pins
+        if: matrix.compiler == 'crystal-alpha'
+        id: alpha
+        run: |
+          brew tap --custom-remote crimson-knight/agent-crystal "$GITHUB_WORKSPACE/agent-crystal-tap"
+          brew install --force-bottle crimson-knight/agent-crystal/agent-crystal
+          pinned_version="$(sed -n 's/^  version "\(.*\)"$/\1/p' agent-crystal-tap/Formula/agent-crystal.rb)"
+          installed_version="$(brew list --versions agent-crystal | awk '{ print $2 }')"
+          if [ "$installed_version" != "$pinned_version" ]; then
+            echo "installed agent-crystal $installed_version, the formula pins $pinned_version" >&2
+            exit 1
+          fi
+          crystal-alpha --version
+          echo "compiler=$(brew --prefix)/bin/crystal-alpha" >> "$GITHUB_OUTPUT"
+
+      - name: Run shard ${{ matrix.shard }}/4
+        run: |
+          if [ "${{ matrix.compiler }}" = crystal-alpha ]; then
+            compiler_path="${{ steps.alpha.outputs.compiler }}" expectation_set=alpha
+          else
+            compiler_path="${{ steps.upstream.outputs.compiler }}" expectation_set=upstream
+          fi
+          suite/bin/conformance run --compiler "$compiler_path" --label "${{ matrix.compiler }}" \
+            --cases suite/cases --work "$RUNNER_TEMP/work" --jobs "$(sysctl -n hw.ncpu)" \
+            --shard "${{ matrix.shard }}/$SHARD_COUNT" --expectations "$expectation_set" \
+            --report "reports/${{ matrix.compiler }}-shard${{ matrix.shard }}.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the shard report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ matrix.compiler }}-shard${{ matrix.shard }}
+          path: reports/
+          if-no-files-found: error
+
+  compare:
+    name: conformance result
+    needs: run-shard
+    if: always()
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Check out the suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: crimson-knight/crystal-conformance
+          ref: ${{ inputs.suite_sha || github.sha }}
+          path: suite
+          persist-credentials: false
+
+      - name: Install upstream Crystal ${{ env.UPSTREAM_REFERENCE_VERSION }} (sha256 checked against the lock and GitHub's asset digest)
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          compiler_path="$(suite/scripts/install_upstream_crystal.sh "$UPSTREAM_REFERENCE_VERSION" "$RUNNER_TEMP/upstream" | tail -1)"
+          echo "compiler=$compiler_path" >> "$GITHUB_OUTPUT"
+
+      - name: Build the harness
+        run: |
+          mkdir -p suite/bin
+          "${{ steps.upstream.outputs.compiler }}" build --no-debug -o suite/bin/conformance suite/src/cli.cr
+
+      - name: Download the shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-*
+          path: reports
+          merge-multiple: true
+
+      - name: Compare upstream ${{ env.UPSTREAM_REFERENCE_VERSION }} with crystal-alpha
+        run: |
+          mkdir -p agree-differ
+          upstream_label="upstream-$UPSTREAM_REFERENCE_VERSION"
+          cat reports/"$upstream_label"-shard*.jsonl > "agree-differ/$upstream_label.jsonl" || true
+          cat reports/crystal-alpha-shard*.jsonl > agree-differ/crystal-alpha.jsonl || true
+          suite/bin/conformance compare "agree-differ/$upstream_label.jsonl" agree-differ/crystal-alpha.jsonl \
+            > agree-differ/compare.txt || true
+          {
+            echo "### upstream $UPSTREAM_REFERENCE_VERSION vs crystal-alpha"
+            echo '```'
+            cat agree-differ/compare.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat agree-differ/compare.txt
+
+      - name: Upload the agree/differ report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agree-differ-report
+          path: agree-differ/
+          if-no-files-found: error
+
+      # Every case's expectation was confirmed on upstream, and a deliberate
+      # crystal-alpha divergence carries its own alpha expectation, so a shard
+      # that misses an expectation fails the check.
+      - name: Require every shard to meet its expectations
+        if: needs.run-shard.result != 'success'
+        run: |
+          echo "one or more shards missed an expectation or did not finish: ${{ needs.run-shard.result }}" >&2
+          exit 1

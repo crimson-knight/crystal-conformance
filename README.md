@@ -65,8 +65,8 @@ crystal-alpha can improve its messages freely.
 `operators_precedence`, `string_interpolation_heredocs`, `concurrency`,
 `lib_fun_c`, `formatter_output`, `syntax_errors`.
 
-The first 95 cases cover control flow. Every case was confirmed on upstream
-1.22.2 before it joined.
+The first 95 cases cover control flow. Every one was confirmed on upstream
+1.22.2 and 1.22.3 before it joined.
 
 ## Running it
 

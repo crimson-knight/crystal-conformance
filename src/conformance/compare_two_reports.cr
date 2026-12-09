@@ -1,0 +1,41 @@
+module Conformance
+  # One case on which two compilers behaved differently.
+  record BehaviorDifference, case_id : String, left : CaseOutcome, right : CaseOutcome
+
+  # Compares two reports case by case on observed behavior, independent of
+  # what each case expects.
+  struct CompareTwoReports
+    getter list_of_differences = [] of BehaviorDifference
+    getter list_of_case_ids_in_one_report_only = [] of String
+    getter agreeing_case_count = 0
+
+    def initialize(@left_report_path : String, @right_report_path : String)
+    end
+
+    def perform : self
+      left_outcomes = read(@left_report_path)
+      right_outcomes = read(@right_report_path)
+      (left_outcomes.keys | right_outcomes.keys).sort.each do |case_id|
+        left = left_outcomes[case_id]?
+        right = right_outcomes[case_id]?
+        if left && right
+          if left.observed_signature == right.observed_signature
+            @agreeing_case_count += 1
+          else
+            @list_of_differences << BehaviorDifference.new(case_id, left, right)
+          end
+        else
+          @list_of_case_ids_in_one_report_only << case_id
+        end
+      end
+      self
+    end
+
+    private def read(report_path : String) : Hash(String, CaseOutcome)
+      File.read_lines(report_path).reject(&.blank?).to_h do |line|
+        outcome = CaseOutcome.from_json(line)
+        {outcome.case_id, outcome}
+      end
+    end
+  end
+end

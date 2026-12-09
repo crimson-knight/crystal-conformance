@@ -1,0 +1,12 @@
+# Upstream Crystal releases the suite is judged against: the darwin-universal
+# tarball of each, and its sha256 as GitHub publishes it in the release asset's
+# `digest` field (gh api repos/crystal-lang/crystal/releases/tags/<version>).
+# scripts/install_upstream_crystal.sh refuses a tarball that does not match both.
+# version  asset  sha256
+1.20.3  crystal-1.20.3-1-darwin-universal.tar.gz  eea279203cc216b8c2f596f752c36c959e090079ef60f40df35893b8fe7c08d0
+1.21.0  crystal-1.21.0-1-darwin-universal.tar.gz  7fc4af56b0cb5c7ea5703f744c6629bb19ff36ba3abbf232d50e40c39a20ee16
+1.21.1  crystal-1.21.1-1-darwin-universal.tar.gz  ba34fa7fb8bc8b951f12d17e12f69c9d7ccce38900caa4b8a17f1b4f29d37605
+1.22.0  crystal-1.22.0-1-darwin-universal.tar.gz  995677bce3422ed979a40b9e6b6260cc544cbbbf1732fd22d9843ea0879d70f4
+1.22.1  crystal-1.22.1-1-darwin-universal.tar.gz  8f2dc1ba8219bb2606a2390b11f903f70be346cfeae869557b7c927f37ed9023
+1.22.2  crystal-1.22.2-1-darwin-universal.tar.gz  9c73ddd00aa8c9bf9f8fdc5aebdde99a92a63c2e2539b8ad5f9b8a27813ddc6f
+1.22.3  crystal-1.22.3-1-darwin-universal.tar.gz  a37341e3caca06790bd89447e0c264d9f0d9824e0eae050e35bdebb027796433
