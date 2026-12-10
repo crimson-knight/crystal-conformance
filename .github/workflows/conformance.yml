@@ -163,6 +163,8 @@ jobs:
           path: agent-crystal-tap
           persist-credentials: false
 
+      # The verified bottle is unpacked and relocated by the script; Homebrew
+      # never loads formula code from the tap, so no tap trust is involved.
       - name: Install crystal-alpha at the release the tap's formula pins (bottle sha256 checked)
         if: matrix.compiler == 'crystal-alpha' && steps.source.outputs.mode == 'tap'
         id: tap

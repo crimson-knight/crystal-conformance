@@ -149,7 +149,10 @@ both `toolchain/releases.lock` and the digest GitHub publishes for the asset.
   each bottle is downloaded from GHCR by its pinned sha256, checked, and poured
   from the file. By default the compiler is the release the
   `crimson-knight/homebrew-agent-crystal` tap pins at the commit in
-  `toolchain/agent-crystal-tap.sha`, its bottle checked against the formula's sha256.
+  `toolchain/agent-crystal-tap.sha`. Its bottle is checked against the formula's
+  sha256, then unpacked into the Cellar and relocated by
+  `scripts/install_crystal_alpha_from_tap.sh`, so Homebrew never loads formula
+  code from the tap.
 
 The `conformance result` job uploads the agree/differ report as the
 `agree-differ-report` artifact. It fails when a harness spec fails or any shard
