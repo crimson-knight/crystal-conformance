@@ -12,6 +12,8 @@ module Conformance
     def initialize(@left_report_path : String, @right_report_path : String)
     end
 
+    # Reads both reports, sorts every case into agreeing, differing, or in one
+    # report only, and returns itself.
     def perform : self
       left_outcomes = read(@left_report_path)
       right_outcomes = read(@right_report_path)
@@ -19,7 +21,8 @@ module Conformance
         left = left_outcomes[case_id]?
         right = right_outcomes[case_id]?
         if left && right
-          if left.observed_signature == right.observed_signature
+          # A harness error observed nothing, so it never counts as agreement.
+          if !left.harness_error? && !right.harness_error? && left.observed_signature == right.observed_signature
             @agreeing_case_count += 1
           else
             @list_of_differences << BehaviorDifference.new(case_id, left, right)

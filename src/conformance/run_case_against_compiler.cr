@@ -13,6 +13,7 @@ module Conformance
                    @fresh_cache_per_case : Bool = false)
     end
 
+    # Judges the case and returns what the compiler did with it.
     def perform : CaseOutcome
       if @conformance_case.kind.compile_error?
         judge_compile_error
@@ -49,7 +50,7 @@ module Conformance
       unless compiled.exit_code == 0
         return outcome("did not compile", compiled, failure: CompilerFailure.read(compiled, staged_source_path))
       end
-      ran = BoundedProcess.new(binary_path, Array(String).new, PROGRAM_DEADLINE).perform
+      ran = RunProcessWithDeadline.new(binary_path, Array(String).new, PROGRAM_DEADLINE).perform
       File.delete?(binary_path)
       File.delete?(binary_path + ".dwarf")
       outcome(reason_for_run_failure(ran), compiled, ran)
@@ -82,7 +83,7 @@ module Conformance
 
     private def compile(list_of_arguments : Array(String)) : ProcessResult
       environment = {"CRYSTAL_CACHE_DIR" => File.join(@work_directory, "cache")}
-      BoundedProcess.new(@compiler_path, list_of_arguments, COMPILE_DEADLINE, environment).perform
+      RunProcessWithDeadline.new(@compiler_path, list_of_arguments, COMPILE_DEADLINE, environment).perform
     end
 
     private def outcome(reason : String, compiled : ProcessResult, ran : ProcessResult? = nil,

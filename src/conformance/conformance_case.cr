@@ -37,6 +37,7 @@ module Conformance
       expectation_set.alpha? ? @alpha_expectation : @upstream_expectation
     end
 
+    # Returns whether crystal-alpha is held to its own expectation for this case.
     def diverges_on_alpha? : Bool
       !@alpha_divergence_decision.nil?
     end

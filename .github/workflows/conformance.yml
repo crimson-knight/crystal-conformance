@@ -1,36 +1,92 @@
 name: conformance
 
-# Runs every case in 4 shards against upstream Crystal 1.22.3 and against
-# crystal-alpha, then compares the two compilers' reports.
+# Runs every case in 4 shards against upstream Crystal 1.22.3 and against a
+# crystal-alpha compiler, then compares the two compilers' reports.
 #
-# Other repositories call it pinned to a commit of this repository and pass
-# the same commit as suite_sha:
-#   uses: crimson-knight/crystal-conformance/.github/workflows/conformance.yml@<40-character sha>
-#   with:
-#     suite_sha: <the same sha>
+# By default the crystal-alpha side is the release the agent-crystal tap pins.
+# Another repository judges its own compiler by calling this workflow pinned to
+# a commit of this repository, with that commit as suite_sha and an archive of
+# the compiler it built earlier in the same run:
+#
+#   jobs:
+#     conformance:
+#       needs: build
+#       uses: crimson-knight/crystal-conformance/.github/workflows/conformance.yml@<40-character sha>
+#       with:
+#         suite_sha: <the same sha>
+#         alpha_compiler_archive_artifact: <artifact holding one .tar.gz>
+#         alpha_compiler_archive_sha256: <sha256 of that .tar.gz>
+#         alpha_compiler_path_in_archive: <path of the compiler inside it>
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
   workflow_call:
     inputs:
       suite_sha:
         description: Full commit SHA of crimson-knight/crystal-conformance to check out; the same commit the caller pins in `uses:`.
         type: string
         required: true
+      alpha_compiler_archive_artifact:
+        description: Name of an artifact, uploaded earlier in the caller's run, that holds one .tar.gz of the compiler under test. Empty means the tap's pinned release.
+        type: string
+        default: ""
+      alpha_compiler_archive_url:
+        description: https URL of a .tar.gz of the compiler under test, as an alternative to the artifact.
+        type: string
+        default: ""
+      alpha_compiler_archive_sha256:
+        description: sha256 of the .tar.gz; required with either archive input.
+        type: string
+        default: ""
+      alpha_compiler_path_in_archive:
+        description: Path of the compiler executable inside the archive.
+        type: string
+        default: bin/crystal
 
 permissions:
   contents: read
 
+# bash with -eo pipefail, so a failing command before a pipe fails its step.
+defaults:
+  run:
+    shell: bash
+
 env:
   UPSTREAM_REFERENCE_VERSION: "1.22.3"
   SHARD_COUNT: "4"
-  HOMEBREW_NO_AUTO_UPDATE: "1"
-  HOMEBREW_NO_INSTALL_CLEANUP: "1"
-  HOMEBREW_NO_ANALYTICS: "1"
 
 jobs:
+  harness-specs:
+    name: harness specs
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Check out the suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: crimson-knight/crystal-conformance
+          ref: ${{ inputs.suite_sha || github.sha }}
+          path: suite
+          persist-credentials: false
+
+      - name: Install upstream Crystal ${{ env.UPSTREAM_REFERENCE_VERSION }} (sha256 checked against the lock and GitHub's asset digest)
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          compiler_path="$(suite/scripts/install_upstream_crystal.sh "$UPSTREAM_REFERENCE_VERSION" "$RUNNER_TEMP/upstream" | tail -1)"
+          echo "compiler=$compiler_path" >> "$GITHUB_OUTPUT"
+
+      - name: Run the harness's own specs
+        working-directory: suite
+        env:
+          CONFORMANCE_SPEC_COMPILER: ${{ steps.upstream.outputs.compiler }}
+        run: |
+          mkdir -p bin
+          "$CONFORMANCE_SPEC_COMPILER" build --no-debug -o bin/harness_spec spec/*_spec.cr
+          bin/harness_spec
+
   run-shard:
     name: ${{ matrix.compiler }} shard ${{ matrix.shard }}/4
     runs-on: macos-26
@@ -64,42 +120,97 @@ jobs:
           mkdir -p suite/bin
           "${{ steps.upstream.outputs.compiler }}" build --no-debug -o suite/bin/conformance suite/src/cli.cr
 
-      - name: Read the pinned agent-crystal tap commit
+      - name: Choose the crystal-alpha compiler to judge
         if: matrix.compiler == 'crystal-alpha'
-        id: tap
-        run: echo "sha=$(grep -v '^#' suite/toolchain/agent-crystal-tap.sha | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+        id: source
+        env:
+          ARCHIVE_ARTIFACT: ${{ inputs.alpha_compiler_archive_artifact }}
+          ARCHIVE_URL: ${{ inputs.alpha_compiler_archive_url }}
+          ARCHIVE_SHA256: ${{ inputs.alpha_compiler_archive_sha256 }}
+        run: |
+          if [ -n "$ARCHIVE_ARTIFACT" ] && [ -n "$ARCHIVE_URL" ]; then
+            echo "give alpha_compiler_archive_artifact or alpha_compiler_archive_url, not both" >&2
+            exit 1
+          fi
+          if [ -n "$ARCHIVE_ARTIFACT$ARCHIVE_URL" ]; then
+            if [[ ! "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "alpha_compiler_archive_sha256 must be 64 lowercase hex characters" >&2
+              exit 1
+            fi
+            echo "mode=archive" >> "$GITHUB_OUTPUT"
+          else
+            tap_sha="$(grep -v '^#' suite/toolchain/agent-crystal-tap.sha | tr -d '[:space:]')"
+            if [[ ! "$tap_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "toolchain/agent-crystal-tap.sha must hold one 40-character commit SHA, not '$tap_sha'" >&2
+              exit 1
+            fi
+            echo "mode=tap" >> "$GITHUB_OUTPUT"
+            echo "tap_sha=$tap_sha" >> "$GITHUB_OUTPUT"
+          fi
+
+      # LLVM and its dependencies, poured from GHCR by pinned sha256, for the
+      # tap's crystal-alpha and for a compiler under test alike.
+      - name: Install the pinned Homebrew bottles crystal-alpha runs on
+        if: matrix.compiler == 'crystal-alpha'
+        run: suite/scripts/install_pinned_homebrew_bottles.sh
 
       - name: Check out the agent-crystal tap at its pinned commit
-        if: matrix.compiler == 'crystal-alpha'
+        if: matrix.compiler == 'crystal-alpha' && steps.source.outputs.mode == 'tap'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: crimson-knight/homebrew-agent-crystal
-          ref: ${{ steps.tap.outputs.sha }}
+          ref: ${{ steps.source.outputs.tap_sha }}
           path: agent-crystal-tap
           persist-credentials: false
 
-      # Homebrew checks the bottle against the sha256 the formula pins.
-      - name: Install crystal-alpha at the version the formula pins
-        if: matrix.compiler == 'crystal-alpha'
-        id: alpha
+      - name: Install crystal-alpha at the release the tap's formula pins (bottle sha256 checked)
+        if: matrix.compiler == 'crystal-alpha' && steps.source.outputs.mode == 'tap'
+        id: tap
         run: |
-          brew tap --custom-remote crimson-knight/agent-crystal "$GITHUB_WORKSPACE/agent-crystal-tap"
-          brew install --force-bottle crimson-knight/agent-crystal/agent-crystal
-          pinned_version="$(sed -n 's/^  version "\(.*\)"$/\1/p' agent-crystal-tap/Formula/agent-crystal.rb)"
-          installed_version="$(brew list --versions agent-crystal | awk '{ print $2 }')"
-          if [ "$installed_version" != "$pinned_version" ]; then
-            echo "installed agent-crystal $installed_version, the formula pins $pinned_version" >&2
-            exit 1
+          compiler_path="$(suite/scripts/install_crystal_alpha_from_tap.sh agent-crystal-tap | tail -1)"
+          echo "compiler=$compiler_path" >> "$GITHUB_OUTPUT"
+          echo "judged: crystal-alpha from crimson-knight/homebrew-agent-crystal@${{ steps.source.outputs.tap_sha }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download the compiler under test
+        if: matrix.compiler == 'crystal-alpha' && inputs.alpha_compiler_archive_artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.alpha_compiler_archive_artifact }}
+          path: ${{ runner.temp }}/compiler-archive
+
+      - name: Install the compiler under test (archive sha256 checked)
+        if: matrix.compiler == 'crystal-alpha' && steps.source.outputs.mode == 'archive'
+        id: archive
+        env:
+          ARCHIVE_ARTIFACT: ${{ inputs.alpha_compiler_archive_artifact }}
+          ARCHIVE_URL: ${{ inputs.alpha_compiler_archive_url }}
+          ARCHIVE_SHA256: ${{ inputs.alpha_compiler_archive_sha256 }}
+          PATH_IN_ARCHIVE: ${{ inputs.alpha_compiler_path_in_archive }}
+        run: |
+          if [ -n "$ARCHIVE_URL" ]; then
+            archive="$ARCHIVE_URL"
+          else
+            list_of_archives=("$RUNNER_TEMP"/compiler-archive/*.tar.gz)
+            if [ "${#list_of_archives[@]}" -ne 1 ] || [ ! -f "${list_of_archives[0]}" ]; then
+              echo "artifact $ARCHIVE_ARTIFACT must hold exactly one .tar.gz" >&2
+              exit 1
+            fi
+            archive="${list_of_archives[0]}"
           fi
-          crystal-alpha --version
-          echo "compiler=$(brew --prefix)/bin/crystal-alpha" >> "$GITHUB_OUTPUT"
+          compiler_path="$(suite/scripts/install_compiler_archive.sh "$archive" "$ARCHIVE_SHA256" "$RUNNER_TEMP/alpha" "$PATH_IN_ARCHIVE" | tail -1)"
+          echo "compiler=$compiler_path" >> "$GITHUB_OUTPUT"
+          echo "judged: compiler under test from ${ARCHIVE_ARTIFACT:-$ARCHIVE_URL} (sha256 $ARCHIVE_SHA256)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run shard ${{ matrix.shard }}/4
+        env:
+          TAP_COMPILER: ${{ steps.tap.outputs.compiler }}
+          ARCHIVE_COMPILER: ${{ steps.archive.outputs.compiler }}
+          UPSTREAM_COMPILER: ${{ steps.upstream.outputs.compiler }}
         run: |
           if [ "${{ matrix.compiler }}" = crystal-alpha ]; then
-            compiler_path="${{ steps.alpha.outputs.compiler }}" expectation_set=alpha
+            compiler_path="${ARCHIVE_COMPILER:-$TAP_COMPILER}" expectation_set=alpha
           else
-            compiler_path="${{ steps.upstream.outputs.compiler }}" expectation_set=upstream
+            compiler_path="$UPSTREAM_COMPILER" expectation_set=upstream
           fi
           suite/bin/conformance run --compiler "$compiler_path" --label "${{ matrix.compiler }}" \
             --cases suite/cases --work "$RUNNER_TEMP/work" --jobs "$(sysctl -n hw.ncpu)" \
@@ -116,7 +227,7 @@ jobs:
 
   compare:
     name: conformance result
-    needs: run-shard
+    needs: [harness-specs, run-shard]
     if: always()
     runs-on: macos-26
     timeout-minutes: 20
@@ -175,9 +286,9 @@ jobs:
 
       # Every case's expectation was confirmed on upstream, and a deliberate
       # crystal-alpha divergence carries its own alpha expectation, so a shard
-      # that misses an expectation fails the check.
-      - name: Require every shard to meet its expectations
-        if: needs.run-shard.result != 'success'
+      # that misses an expectation, or a failing harness spec, fails the check.
+      - name: Require the harness specs and every shard to pass
+        if: needs.run-shard.result != 'success' || needs.harness-specs.result != 'success'
         run: |
-          echo "one or more shards missed an expectation or did not finish: ${{ needs.run-shard.result }}" >&2
+          echo "harness specs: ${{ needs.harness-specs.result }}; shards: ${{ needs.run-shard.result }}" >&2
           exit 1

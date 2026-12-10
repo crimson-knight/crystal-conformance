@@ -37,6 +37,7 @@ module Conformance
       new(shard_number, shard_count)
     end
 
+    # Returns whether the case with *case_id* belongs to this shard.
     def includes?(case_id : String) : Bool
       Digest::CRC32.checksum(case_id) % @shard_count == @shard_number - 1
     end

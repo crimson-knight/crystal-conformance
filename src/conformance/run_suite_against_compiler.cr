@@ -8,6 +8,7 @@ module Conformance
                    @fresh_cache_per_case : Bool = false)
     end
 
+    # Runs the cases, writes the report, and returns the outcomes sorted by case id.
     def perform : Array(CaseOutcome)
       pending_cases = Channel(ConformanceCase).new(@list_of_cases.size)
       @list_of_cases.each { |conformance_case| pending_cases.send(conformance_case) }

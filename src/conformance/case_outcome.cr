@@ -26,15 +26,24 @@ module Conformance
                    @compile_error_phase = "", @compile_error_location = "")
     end
 
+    # Returns whether the compiler met the case's expectation.
     def passed? : Bool
       verdict == "pass"
     end
 
+    # Returns whether the harness itself could not run the case.
+    def harness_error? : Bool
+      verdict == "harness_error"
+    end
+
     # The observable behavior two compilers must share, whatever the
     # expectation says. A compile failure is the phase and location only, so a
-    # reworded message is not a difference.
+    # reworded message is not a difference. A harness error observed nothing;
+    # `CompareTwoReports` never counts it as agreement.
     def observed_signature : String
-      if kind == "compile_error" || compile_exit_code != 0
+      if harness_error?
+        "harness_error: #{reason_for_failure}"
+      elsif kind == "compile_error" || compile_exit_code != 0
         "compile_failed phase=#{compile_error_phase} at=#{compile_error_location}"
       else
         "exit=#{program_exit_code} stdout=#{observed_stdout.inspect}"
