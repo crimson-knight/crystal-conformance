@@ -117,19 +117,32 @@ describe Conformance::ConformanceCase do
           {"three", "2147483648", "-2147483649", ""}.each do |text|
             with_scratch_directory do |root|
               path = write_case(root, "control_flow/sample/one.cr", RUN_HEADER.sub("# exit: 3", "# exit: #{text}"))
-              expect_raises(Conformance::Error, /exit is not a whole number/) do
+              expect_raises(Conformance::Error, "#{path}: exit is not a whole number: #{text.inspect}") do
                 Conformance::ConformanceCase.from_file(path)
               end
             end
           end
         end
 
-        it "refuses an alpha-exit outside 0 to 255" do
-          with_scratch_directory do |root|
-            header = RUN_HEADER + "\n# alpha-diverges: decisions/sample.md\n# alpha-exit: 256"
-            path = write_case(root, "control_flow/sample/one.cr", header)
-            expect_raises(Conformance::Error, "alpha-exit must be from 0 to 255, not 256") do
-              Conformance::ConformanceCase.from_file(path)
+        it "refuses an alpha-exit of -1 or 256, and text that is not a whole number" do
+          {"-1" => "alpha-exit must be from 0 to 255, not -1", "256" => "alpha-exit must be from 0 to 255, not 256",
+           "2147483648" => %(alpha-exit is not a whole number: "2147483648")}.each do |text, message|
+            with_scratch_directory do |root|
+              header = RUN_HEADER + "\n# alpha-diverges: decisions/sample.md\n# alpha-exit: #{text}"
+              path = write_case(root, "control_flow/sample/one.cr", header)
+              expect_raises(Conformance::Error, "#{path}: #{message}") { Conformance::ConformanceCase.from_file(path) }
+            end
+          end
+        end
+      end
+
+      context "at the boundary of alpha-exit" do
+        it "accepts an alpha-exit of 0 and 255" do
+          {"0" => 0, "255" => 255}.each do |text, exit_code|
+            with_scratch_directory do |root|
+              header = RUN_HEADER + "\n# alpha-diverges: decisions/sample.md\n# alpha-exit: #{text}"
+              path = write_case(root, "control_flow/sample/one.cr", header)
+              Conformance::ConformanceCase.from_file(path).alpha_expectation.expected_exit_code.should eq(exit_code)
             end
           end
         end
@@ -164,9 +177,37 @@ describe Conformance::ConformanceCase do
           {"ten", "2147483648"}.each do |text|
             with_scratch_directory do |root|
               path = write_case(root, "control_flow/sample/rejected.cr", ERROR_HEADER.sub("# error-line: 10", "# error-line: #{text}"))
-              expect_raises(Conformance::Error, /error-line is not a whole number/) do
+              expect_raises(Conformance::Error, "#{path}: error-line is not a whole number: #{text.inspect}") do
                 Conformance::ConformanceCase.from_file(path)
               end
+            end
+          end
+        end
+      end
+    end
+
+    describe "the alpha-error-line header" do
+      context "at the boundary" do
+        it "accepts line 1 and Int32::MAX" do
+          {"1" => 1, "2147483647" => Int32::MAX}.each do |text, line|
+            with_scratch_directory do |root|
+              header = ERROR_HEADER + "\n# alpha-diverges: decisions/sample.md\n# alpha-error-line: #{text}"
+              path = write_case(root, "control_flow/sample/rejected.cr", header)
+              Conformance::ConformanceCase.from_file(path).alpha_expectation.error_line.should eq(line)
+            end
+          end
+        end
+      end
+
+      context "just past the boundary" do
+        it "refuses line 0, a negative line, and text that is not a whole number" do
+          {"0"          => "alpha-error-line must be from 1 to #{Int32::MAX}, not 0",
+           "-1"         => "alpha-error-line must be from 1 to #{Int32::MAX}, not -1",
+           "2147483648" => %(alpha-error-line is not a whole number: "2147483648")}.each do |text, message|
+            with_scratch_directory do |root|
+              header = ERROR_HEADER + "\n# alpha-diverges: decisions/sample.md\n# alpha-error-line: #{text}"
+              path = write_case(root, "control_flow/sample/rejected.cr", header)
+              expect_raises(Conformance::Error, "#{path}: #{message}") { Conformance::ConformanceCase.from_file(path) }
             end
           end
         end

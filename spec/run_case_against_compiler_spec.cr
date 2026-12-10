@@ -113,6 +113,38 @@ describe Conformance::RunCaseAgainstCompiler do
   end
 end
 
+# Writes a stand-in compiler that sleeps past any short deadline and returns its path.
+private def write_sleeping_compiler(root : String) : String
+  path = File.join(root, "sleeping_compiler")
+  File.write(path, "#!/bin/sh\nsleep 30\n")
+  File.chmod(path, 0o755)
+  path
+end
+
+describe Conformance::RunCaseAgainstCompiler do
+  describe "#perform with a compiler that outlives the compile deadline" do
+    it "reports a run case's compile as timed out" do
+      with_scratch_directory do |root|
+        path = write_case(root, "control_flow/spec/sample.cr", run_header, {".stdout" => "yes\n"}, %(puts "yes"))
+        outcome = Conformance::RunCaseAgainstCompiler.new(Conformance::ConformanceCase.from_file(path),
+          write_sleeping_compiler(root), "spec", File.join(root, "work"), compile_deadline: 1.second).perform
+        outcome.verdict.should eq("fail")
+        outcome.reason_for_failure.should eq("compile timed out after 1s")
+      end
+    end
+
+    it "reports a compile_error case's compile as timed out, not as a wrong phase" do
+      with_scratch_directory do |root|
+        path = write_case(root, "control_flow/spec/sample.cr", error_header(7, "semantic-main"), body: "break")
+        outcome = Conformance::RunCaseAgainstCompiler.new(Conformance::ConformanceCase.from_file(path),
+          write_sleeping_compiler(root), "spec", File.join(root, "work"), compile_deadline: 1.second).perform
+        outcome.verdict.should eq("fail")
+        outcome.reason_for_failure.should eq("compile timed out after 1s")
+      end
+    end
+  end
+end
+
 describe Conformance::RunProcessWithDeadline do
   describe "#perform" do
     it "returns the exit code and both outputs of a process that finishes" do

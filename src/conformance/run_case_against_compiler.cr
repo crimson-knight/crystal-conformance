@@ -10,7 +10,8 @@ module Conformance
     def initialize(@conformance_case : ConformanceCase, @compiler_path : String,
                    @compiler_label : String, @work_directory : String,
                    @expectation_set : ExpectationSet = ExpectationSet::Upstream,
-                   @fresh_cache_per_case : Bool = false)
+                   @fresh_cache_per_case : Bool = false,
+                   @compile_deadline : Time::Span = COMPILE_DEADLINE)
     end
 
     # Judges the case and returns what the compiler did with it.
@@ -32,7 +33,7 @@ module Conformance
       expected_line = expectation.error_line.to_s
       expected_phase = expectation.error_phase
       reason = if compiled.timed_out
-                 "compile timed out after #{COMPILE_DEADLINE.total_seconds.to_i}s"
+                 "compile timed out after #{@compile_deadline.total_seconds.to_i}s"
                elsif compiled.exit_code == 0
                  "compiled cleanly; expected a #{expected_phase} error at line #{expected_line}"
                elsif failure.phase != expected_phase
@@ -50,7 +51,7 @@ module Conformance
 
       compiled = compile(["build", "--no-color", "--stats", "-o", binary_path, staged_source_path])
       if compiled.timed_out
-        return outcome("compile timed out after #{COMPILE_DEADLINE.total_seconds.to_i}s", compiled)
+        return outcome("compile timed out after #{@compile_deadline.total_seconds.to_i}s", compiled)
       end
       unless compiled.exit_code == 0
         return outcome("did not compile", compiled, failure: CompilerFailure.read(compiled, staged_source_path))
@@ -88,7 +89,7 @@ module Conformance
 
     private def compile(list_of_arguments : Array(String)) : ProcessResult
       environment = {"CRYSTAL_CACHE_DIR" => File.join(@work_directory, "cache")}
-      RunProcessWithDeadline.new(@compiler_path, list_of_arguments, COMPILE_DEADLINE, environment).perform
+      RunProcessWithDeadline.new(@compiler_path, list_of_arguments, @compile_deadline, environment).perform
     end
 
     private def outcome(reason : String, compiled : ProcessResult, ran : ProcessResult? = nil,
