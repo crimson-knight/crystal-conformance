@@ -89,6 +89,90 @@ describe Conformance::ConformanceCase do
       end
     end
 
+    describe "the exit header" do
+      context "at the boundary" do
+        it "accepts 0 and 255, the smallest and largest process exit codes" do
+          {"0" => 0, "255" => 255}.each do |text, exit_code|
+            with_scratch_directory do |root|
+              path = write_case(root, "control_flow/sample/one.cr", RUN_HEADER.sub("# exit: 3", "# exit: #{text}"))
+              Conformance::ConformanceCase.from_file(path).upstream_expectation.expected_exit_code.should eq(exit_code)
+            end
+          end
+        end
+      end
+
+      context "just past the boundary" do
+        it "refuses -1 and 256, which no process can exit with" do
+          {"-1", "256"}.each do |text|
+            with_scratch_directory do |root|
+              path = write_case(root, "control_flow/sample/one.cr", RUN_HEADER.sub("# exit: 3", "# exit: #{text}"))
+              expect_raises(Conformance::Error, "exit must be from 0 to 255, not #{text}") do
+                Conformance::ConformanceCase.from_file(path)
+              end
+            end
+          end
+        end
+
+        it "refuses text that is not a whole number or overflows Int32" do
+          {"three", "2147483648", "-2147483649", ""}.each do |text|
+            with_scratch_directory do |root|
+              path = write_case(root, "control_flow/sample/one.cr", RUN_HEADER.sub("# exit: 3", "# exit: #{text}"))
+              expect_raises(Conformance::Error, /exit is not a whole number/) do
+                Conformance::ConformanceCase.from_file(path)
+              end
+            end
+          end
+        end
+
+        it "refuses an alpha-exit outside 0 to 255" do
+          with_scratch_directory do |root|
+            header = RUN_HEADER + "\n# alpha-diverges: decisions/sample.md\n# alpha-exit: 256"
+            path = write_case(root, "control_flow/sample/one.cr", header)
+            expect_raises(Conformance::Error, "alpha-exit must be from 0 to 255, not 256") do
+              Conformance::ConformanceCase.from_file(path)
+            end
+          end
+        end
+      end
+    end
+
+    describe "the error-line header" do
+      context "at the boundary" do
+        it "accepts line 1, the first line of the case file, and Int32::MAX" do
+          {"1" => 1, "2147483647" => Int32::MAX}.each do |text, line|
+            with_scratch_directory do |root|
+              path = write_case(root, "control_flow/sample/rejected.cr", ERROR_HEADER.sub("# error-line: 10", "# error-line: #{text}"))
+              Conformance::ConformanceCase.from_file(path).upstream_expectation.error_line.should eq(line)
+            end
+          end
+        end
+      end
+
+      context "just past the boundary" do
+        it "refuses line 0 and negative lines, which no compiler reports" do
+          {"0", "-1"}.each do |text|
+            with_scratch_directory do |root|
+              path = write_case(root, "control_flow/sample/rejected.cr", ERROR_HEADER.sub("# error-line: 10", "# error-line: #{text}"))
+              expect_raises(Conformance::Error, "error-line must be from 1 to #{Int32::MAX}, not #{text}") do
+                Conformance::ConformanceCase.from_file(path)
+              end
+            end
+          end
+        end
+
+        it "refuses text that is not a whole number or overflows Int32" do
+          {"ten", "2147483648"}.each do |text|
+            with_scratch_directory do |root|
+              path = write_case(root, "control_flow/sample/rejected.cr", ERROR_HEADER.sub("# error-line: 10", "# error-line: #{text}"))
+              expect_raises(Conformance::Error, /error-line is not a whole number/) do
+                Conformance::ConformanceCase.from_file(path)
+              end
+            end
+          end
+        end
+      end
+    end
+
     it "raises on an unknown kind, source, area, or header key" do
       with_scratch_directory do |root|
         {

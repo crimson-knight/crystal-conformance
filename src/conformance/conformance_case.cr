@@ -13,6 +13,11 @@ module Conformance
       alpha-exit alpha-stderr-contains alpha-error-line alpha-error-phase
     ]
 
+    # A process exit code is one byte.
+    EXIT_CODE_RANGE = 0..255
+    # Lines count from 1, the first line of the case file.
+    ERROR_LINE_RANGE = 1..Int32::MAX
+
     getter case_id : String
     getter source_path : String
     getter kind : CaseKind
@@ -113,9 +118,9 @@ module Conformance
       base = fallback || CaseExpectation.new
       expected_stdout = File.exists?(stdout_path) ? File.read(stdout_path) : base.expected_stdout
       exit_text = header["#{prefix}exit"]?
-      expected_exit_code = exit_text ? integer(exit_text, "#{prefix}exit", source_path) : base.expected_exit_code
+      expected_exit_code = exit_text ? integer_in(EXIT_CODE_RANGE, exit_text, "#{prefix}exit", source_path) : base.expected_exit_code
       line_text = header["#{prefix}error-line"]?
-      error_line = line_text ? integer(line_text, "#{prefix}error-line", source_path) : base.error_line
+      error_line = line_text ? integer_in(ERROR_LINE_RANGE, line_text, "#{prefix}error-line", source_path) : base.error_line
       error_phase = header["#{prefix}error-phase"]? || base.error_phase
       if kind.compile_error? && (error_line.nil? || error_phase.nil?)
         raise Error.new("#{source_path}: a compile_error case needs error-line and error-phase")
@@ -135,8 +140,14 @@ module Conformance
       value
     end
 
-    private def self.integer(text : String, key : String, source_path : String) : Int32
-      text.to_i? || raise Error.new("#{source_path}: #{key} is not a whole number: #{text.inspect}")
+    # Reads a whole number in *range*, raising `Conformance::Error` on other
+    # text or on a number outside the range.
+    private def self.integer_in(range : Range(Int32, Int32), text : String, key : String, source_path : String) : Int32
+      number = text.to_i? || raise Error.new("#{source_path}: #{key} is not a whole number: #{text.inspect}")
+      unless range.includes?(number)
+        raise Error.new("#{source_path}: #{key} must be from #{range.begin} to #{range.end}, not #{number}")
+      end
+      number
     end
 
     private def self.read_header(source_path : String) : Hash(String, String)

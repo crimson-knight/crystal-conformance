@@ -32,11 +32,13 @@ module Conformance
     end
 
     # A case the harness itself cannot run still yields an outcome, so one bad
-    # case never stops the workers or hides the rest of the report.
+    # case never stops the workers or hides the rest of the report. Every
+    # exception is caught here: a worker that died without sending an outcome
+    # would leave `perform` waiting forever.
     private def run_one_case(conformance_case : ConformanceCase, worker_directory : String) : CaseOutcome
       RunCaseAgainstCompiler.new(conformance_case, @compiler_path, @compiler_label, worker_directory,
         @expectation_set, @fresh_cache_per_case).perform
-    rescue error : IO::Error | File::Error
+    rescue error : Exception
       CaseOutcome.new(case_id: conformance_case.case_id, compiler_label: @compiler_label,
         kind: conformance_case.kind.to_s.underscore, verdict: "harness_error",
         reason_for_failure: "#{error.class}: #{error.message}")

@@ -84,7 +84,8 @@ relocate() {
 }
 
 # Text files: replace the placeholders in place, keeping each file's mode.
-grep -rlI '@@HOMEBREW_' "$keg" | while read -r text_path; do
+# A bottle with no text placeholders is fine: grep finding nothing is not an error.
+{ grep -rlI '@@HOMEBREW_' "$keg" || true; } | while read -r text_path; do
   relocate < "$text_path" > "$text_path.relocated"
   chmod "$(stat -f '%Lp' "$text_path")" "$text_path.relocated"
   mv "$text_path.relocated" "$text_path"

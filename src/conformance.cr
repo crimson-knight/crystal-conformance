@@ -9,6 +9,7 @@ require "./conformance/compiler_failure"
 require "./conformance/run_case_against_compiler"
 require "./conformance/run_suite_against_compiler"
 require "./conformance/compare_two_reports"
+require "./conformance/command_line"
 
 # Runs language conformance cases (one small program plus its expected result)
 # against any Crystal compiler binary and compares the results of two compilers.

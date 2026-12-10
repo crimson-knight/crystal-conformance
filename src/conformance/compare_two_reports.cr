@@ -34,11 +34,17 @@ module Conformance
       self
     end
 
+    # Reads one report, raising `Conformance::Error` when a case id appears twice.
     private def read(report_path : String) : Hash(String, CaseOutcome)
-      File.read_lines(report_path).reject(&.blank?).to_h do |line|
+      outcomes_by_case_id = {} of String => CaseOutcome
+      File.read_lines(report_path).reject(&.blank?).each do |line|
         outcome = CaseOutcome.from_json(line)
-        {outcome.case_id, outcome}
+        if outcomes_by_case_id.has_key?(outcome.case_id)
+          raise Error.new("#{report_path}: case #{outcome.case_id} appears more than once")
+        end
+        outcomes_by_case_id[outcome.case_id] = outcome
       end
+      outcomes_by_case_id
     end
   end
 end

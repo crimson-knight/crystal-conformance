@@ -9,9 +9,29 @@ describe Conformance::CaseShard do
       shard.to_s.should eq("2/4")
     end
 
-    it "raises Conformance::Error on malformed or out-of-range text" do
-      {"2", "a/4", "2/b", "0/4", "5/4", "1/0", "-1/4", ""}.each do |text|
-        expect_raises(Conformance::Error) { Conformance::CaseShard.parse(text) }
+    context "at the boundary" do
+      it "accepts 1/1, 1/N and N/N" do
+        {"1/1", "1/4", "4/4", "1/2147483647", "2147483647/2147483647"}.each do |text|
+          Conformance::CaseShard.parse(text).to_s.should eq(text)
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "refuses shard 0, a shard above N, and N of 0, naming the range" do
+        {"0/4", "5/4", "1/0", "-1/4"}.each do |text|
+          expect_raises(Conformance::Error, "shard #{text} is out of range; use I/N with 1 <= I <= N") do
+            Conformance::CaseShard.parse(text)
+          end
+        end
+      end
+
+      it "refuses malformed text and numbers that overflow Int32 as not I/N" do
+        {"2", "a/4", "2/b", "", "1/2147483648", "2147483648/2147483648"}.each do |text|
+          expect_raises(Conformance::Error, "--shard expects I/N, for example 2/4, not #{text.inspect}") do
+            Conformance::CaseShard.parse(text)
+          end
+        end
       end
     end
   end

@@ -105,6 +105,10 @@ bin/conformance compare runs/upstream-1.22.3.jsonl runs/crystal-alpha.jsonl
 # agree=95 differ=0 one-side=0
 ```
 
+`compare` exits 0 when both reports hold the same cases and agree on every one,
+1 when any case differs or appears in one report only, and 2 when a report
+cannot be read or names a case twice.
+
 Run the harness's own specs. They build small cases with `crystal-alpha`, or
 with the compiler in `CONFORMANCE_SPEC_COMPILER`, and take about 30 seconds,
 because one of them waits out the 20 second program deadline:

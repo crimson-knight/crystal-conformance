@@ -31,7 +31,9 @@ module Conformance
       failure = CompilerFailure.read(compiled, staged_source_path)
       expected_line = expectation.error_line.to_s
       expected_phase = expectation.error_phase
-      reason = if compiled.exit_code == 0
+      reason = if compiled.timed_out
+                 "compile timed out after #{COMPILE_DEADLINE.total_seconds.to_i}s"
+               elsif compiled.exit_code == 0
                  "compiled cleanly; expected a #{expected_phase} error at line #{expected_line}"
                elsif failure.phase != expected_phase
                  "failed in phase #{failure.phase.inspect}, expected #{expected_phase.inspect}"
@@ -47,6 +49,9 @@ module Conformance
       binary_path = staged_source_path.rchop(".cr")
 
       compiled = compile(["build", "--no-color", "--stats", "-o", binary_path, staged_source_path])
+      if compiled.timed_out
+        return outcome("compile timed out after #{COMPILE_DEADLINE.total_seconds.to_i}s", compiled)
+      end
       unless compiled.exit_code == 0
         return outcome("did not compile", compiled, failure: CompilerFailure.read(compiled, staged_source_path))
       end
