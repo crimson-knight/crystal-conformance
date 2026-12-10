@@ -39,10 +39,11 @@ describe Conformance::RunSuiteAgainstCompiler do
     it "turns an unexpected exception in a worker into a harness_error outcome and still finishes" do
       with_scratch_directory do |root|
         list_of_cases = write_suite(root, {"control_flow/suite/first" => "yes\n"})
-        # A NUL byte in the source path makes copying the case raise ArgumentError,
+        # A NUL byte in the source path (built without File.join, which checks for it)
+        # makes copying the case raise ArgumentError,
         # an exception that is neither IO::Error nor File::Error.
         broken = Conformance::ConformanceCase.new(case_id: "control_flow/suite/broken",
-          source_path: File.join(root, "broken\0case.cr"), kind: Conformance::CaseKind::Run,
+          source_path: "#{root}/broken\0case.cr", kind: Conformance::CaseKind::Run,
           source: list_of_cases.first.source, area: list_of_cases.first.area,
           upstream_expectation: Conformance::CaseExpectation.new)
         report_path = File.join(root, "report.jsonl")
