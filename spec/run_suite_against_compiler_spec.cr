@@ -38,21 +38,21 @@ describe Conformance::RunSuiteAgainstCompiler do
 
     it "turns an unexpected exception in a worker into a harness_error outcome and still finishes" do
       with_scratch_directory do |root|
-        list_of_cases = write_suite(root, {
-          "control_flow/suite/first"  => "yes\n",
-          "control_flow/suite/second" => "yes\n",
-        })
-        # A NUL byte in the label makes the worker folder path raise ArgumentError,
+        list_of_cases = write_suite(root, {"control_flow/suite/first" => "yes\n"})
+        # A NUL byte in the source path makes copying the case raise ArgumentError,
         # an exception that is neither IO::Error nor File::Error.
+        broken = Conformance::ConformanceCase.new(case_id: "control_flow/suite/broken",
+          source_path: File.join(root, "broken\0case.cr"), kind: Conformance::CaseKind::Run,
+          source: list_of_cases.first.source, area: list_of_cases.first.area,
+          upstream_expectation: Conformance::CaseExpectation.new)
         report_path = File.join(root, "report.jsonl")
-        list_of_outcomes = Conformance::RunSuiteAgainstCompiler.new(list_of_cases, SPEC_COMPILER, "bad\0label",
+        list_of_outcomes = Conformance::RunSuiteAgainstCompiler.new(list_of_cases + [broken], SPEC_COMPILER, "spec",
           File.join(root, "work"), 2, report_path).perform
 
-        list_of_outcomes.size.should eq(2)
-        list_of_outcomes.each do |outcome|
-          outcome.harness_error?.should be_true
-          outcome.reason_for_failure.should start_with("ArgumentError: ")
-        end
+        list_of_outcomes.map(&.case_id).should eq(%w[control_flow/suite/broken control_flow/suite/first])
+        list_of_outcomes[0].harness_error?.should be_true
+        list_of_outcomes[0].reason_for_failure.should start_with("ArgumentError: ")
+        list_of_outcomes[1].passed?.should be_true
         File.read_lines(report_path).size.should eq(2)
       end
     end
