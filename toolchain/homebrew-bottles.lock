@@ -1,0 +1,12 @@
+# The Homebrew bottles crystal-alpha needs at run time on macOS (arm64_tahoe),
+# poured in this order, dependencies first. Each bottle is downloaded from
+# GHCR by its sha256 (the blob name is the sha256 that homebrew-core's bottle
+# block holds), checked against it, and installed from the file, so nothing
+# comes from Homebrew's live catalog. The same pins as crimson-knight/crystal's
+# fork-ci.yml (PR #151), plus pkgconf, which agent-crystal declares.
+# formula  version_revision  arm64_tahoe bottle sha256
+lz4 1.11.1_0 9ab0175d769ca830f573defafb22b020f3e9b4e0862ee6ee9f47e0b46a29468d
+xz 5.8.5_0 58830f1135725271937d2a70246d6dfc63dc87212a55d0722709798f9a12686a
+zstd 1.6.0_0 406c93bb4ed7d09e857ba4d00e30fb72c2f6e7d610bd5e888a498b9269c957c4
+llvm@21 21.1.8_1 aef68da81e94be677a2260d4901f156b54e70fbde69a92c0b47d28573eca0f8e
+pkgconf 3.0.11_0 84d9b76f2382bca438590bb86a0e1d464147ec70d0bc9a20c25b665c29535aa3

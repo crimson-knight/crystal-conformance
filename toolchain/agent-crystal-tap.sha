@@ -1,0 +1,6 @@
+# The crimson-knight/homebrew-agent-crystal commit CI reads to install crystal-alpha.
+# Its Formula/agent-crystal.rb pins the release (1.22.3-incremental-10) and the
+# sha256 of each bottle. scripts/install_crystal_alpha_from_tap.sh reads the
+# formula as text, checks the bottle's sha256 itself and unpacks it; Homebrew
+# never loads the tap.
+0f9253ae5b38c046ae06eebb09461812cb59d69a

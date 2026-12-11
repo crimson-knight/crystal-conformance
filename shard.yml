@@ -1,0 +1,11 @@
+name: crystal_conformance
+version: 0.2.0
+description: Language conformance cases for Crystal compilers, run against any compiler binary.
+authors:
+  - AgentC Consulting <agent_c@agentc.consulting>
+crystal: ">= 1.20.0"
+license: Apache-2.0
+repository: https://github.com/crimson-knight/crystal-conformance
+targets:
+  conformance:
+    main: src/cli.cr
