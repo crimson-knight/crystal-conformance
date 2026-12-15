@@ -17,10 +17,17 @@ name: conformance
 #         alpha_compiler_archive_artifact: <artifact holding one .tar.gz>
 #         alpha_compiler_archive_sha256: <sha256 of that .tar.gz>
 #         alpha_compiler_path_in_archive: <path of the compiler inside it>
+#
+# macOS runs only at release time (tags, release/** branches, manual runs) until
+# our own macOS test VMs take over. Under workflow_call the event and ref are the
+# caller's, so a caller's tag push, release/** push or manual run still runs every
+# job, and its pull requests and default-branch pushes skip them.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
+    tags: ["*"]
   pull_request:
+  workflow_dispatch:
   workflow_call:
     inputs:
       suite_sha:
@@ -59,6 +66,9 @@ env:
 jobs:
   harness-specs:
     name: harness specs
+    # macOS runs only at release time (tags, release/** branches, manual runs)
+    # until our own macOS test VMs take over.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -89,6 +99,9 @@ jobs:
 
   run-shard:
     name: ${{ matrix.compiler }} shard ${{ matrix.shard }}/4
+    # macOS runs only at release time (tags, release/** branches, manual runs)
+    # until our own macOS test VMs take over.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
     runs-on: macos-26
     timeout-minutes: 45
     strategy:
@@ -230,7 +243,9 @@ jobs:
   compare:
     name: conformance result
     needs: [harness-specs, run-shard]
-    if: always()
+    # macOS runs only at release time (tags, release/** branches, manual runs)
+    # until our own macOS test VMs take over.
+    if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: macos-26
     timeout-minutes: 20
     steps:
